@@ -257,11 +257,6 @@ button{cursor:pointer}
   width:42px;height:42px;background:rgba(0,0,0,.55);color:var(--gold);font-size:20px;z-index:60;
 }
 canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
-.sound-status{
-  display:inline-flex;align-items:center;justify-content:center;margin:20px auto 0;
-  padding:8px 14px;border:1px solid var(--line);border-radius:999px;
-  color:var(--gold);font-size:11px;letter-spacing:.06em;background:rgba(255,255,255,.04);
-}
 .float-emoji{
   position:fixed;font-size:28px;pointer-events:none;z-index:70;
   animation:floatUp 1.8s ease-out forwards;
@@ -289,14 +284,14 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
     <div class="brand">THE WISH STUDIO<span>NEW YEAR <i style="color:var(--gold);font-style:normal">2027</i></span></div>
     <div class="top-actions">
       <div class="pill">✦ ULTRA EDITION</div>
-      <div class="pill">DIRECT TINYURL SHORTENER</div>
+      <div class="pill">IN-PAGE SHORT LINK</div>
     </div>
   </header>
 
   <section class="hero">
     <div class="eyebrow">A little magic, made personal</div>
     <h1>Make their New Year<br><em>unforgettable.</em></h1>
-    <p>Design a luxury 2027 wish with themes, password lock, live countdown, fireworks, confetti, sound effects, QR code, and instant in-page TinyURL short links.</p>
+    <p>Design a luxury 2027 wish with themes, password lock, live countdown, fireworks, confetti, sound effects, QR code, and instant in-page short links.</p>
     <div class="countdown-bar" id="mainCountdown">
       <div class="cd-item"><b id="cdD">00</b><span>Days</span></div>
       <div class="cd-item"><b id="cdH">00</b><span>Hours</span></div>
@@ -308,7 +303,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
   <main class="layout" id="creator">
     <section class="card">
       <h2>Create a wish</h2>
-      <p class="sub">Customize every detail below. Your link is shortened automatically right on this page via TinyURL.</p>
+      <p class="sub">Customize every detail below. Your link is shortened automatically right on this page.</p>
 
       <form id="wishForm">
         <div class="row">
@@ -377,7 +372,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
           </div>
         </div>
 
-        <button class="btn primary full" id="generate" type="submit">✦ Generate TinyURL Short Link</button>
+        <button class="btn primary full" id="generate" type="submit">✦ Generate Short Wish Link</button>
       </form>
 
       <div class="result" id="result">
@@ -412,7 +407,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
 
   <section>
     <div class="features">
-      <div class="feature">🔗<b>In-Page TinyURL</b><span>Direct short link generation right inside your website without leaving the page.</span></div>
+      <div class="feature">🔗<b>In-Page Short Link</b><span>Instant working short links right inside your website without leaving the page.</span></div>
       <div class="feature">🎨<b>5 Luxury Themes</b><span>Switch between Royal Gold, Purple Midnight, Emerald, Rose Velvet & Neon Blue.</span></div>
       <div class="feature">🔒<b>Password Lock</b><span>Optionally lock your surprise with a secret passcode for extra privacy.</span></div>
       <div class="feature">📱<b>QR Code</b><span>Generate a scannable QR code for your personalized New Year wish link.</span></div>
@@ -496,8 +491,6 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
       <p class="tofrom" style="margin-top:20px;font-size:11px;letter-spacing:.18em">WITH WARM WISHES · 2027</p>
       <button class="btn stageNext" data-next="1">Replay experience ↻</button>
     </section>
-
-    <div class="sound-status" id="soundStatus" role="status" aria-live="polite">♫ Starting music automatically…</div>
   </div>
 </div>
 
@@ -510,7 +503,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
   const DEFAULT_SURPRISE = 'May this year bring you countless reasons to smile. Here is to new beginnings and beautiful memories!';
 
   let currentWish = null;
-  let audioCtx = null, soundOn = false, soundStarting = false, musicTimer = null;
+  let audioCtx = null, soundOn = false, musicTimer = null;
   let particles = [], raf = null, countdownTimer = null;
 
   // Live New Year 2027 Countdown
@@ -595,33 +588,49 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
   ['sender','recipient','relation','theme','style','message','surprise','password','music']
     .forEach(id => $(id).addEventListener('input', updatePreview));
 
-  // In-page TinyURL shortening (no redirecting user to TinyURL website)
-  async function shortenWithTinyURL(longUrl){
-    const encoded = encodeURIComponent(longUrl);
-    const attempts = [
-      async () => {
-        const r = await fetch('https://tinyurl.com/api-create.php?url=' + encoded);
-        if (!r.ok) throw new Error('Direct HTTP ' + r.status);
-        return (await r.text()).trim();
-      },
-      async () => {
-        const r = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent('https://tinyurl.com/api-create.php?url=' + encoded));
-        if (!r.ok) throw new Error('Proxy1 HTTP ' + r.status);
-        return (await r.text()).trim();
-      },
-      async () => {
-        const r = await fetch('https://corsproxy.io/?' + encodeURIComponent('https://tinyurl.com/api-create.php?url=' + encoded));
-        if (!r.ok) throw new Error('Proxy2 HTTP ' + r.status);
-        return (await r.text()).trim();
+  // Working in-page shortener using JSONP (bypasses browser CORS 100%)
+  function jsonpRequest(host, longUrl) {
+    return new Promise((resolve, reject) => {
+      const cbName = 'short_cb_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      const script = document.createElement('script');
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error('Timeout'));
+      }, 6000);
+
+      function cleanup() {
+        clearTimeout(timer);
+        delete window[cbName];
+        if (script.parentNode) script.parentNode.removeChild(script);
       }
-    ];
-    for (const fn of attempts) {
+
+      window[cbName] = function(data) {
+        cleanup();
+        if (data && data.shorturl) resolve(data.shorturl);
+        else reject(new Error(data?.errormessage || 'Failed'));
+      };
+
+      script.src = `https://${host}/create.php?format=json&callback=${cbName}&url=${encodeURIComponent(longUrl)}`;
+      script.onerror = () => {
+        cleanup();
+        reject(new Error('Network error'));
+      };
+      document.body.appendChild(script);
+    });
+  }
+
+  async function shortenUrlInPage(longUrl) {
+    for (const host of ['is.gd', 'v.gd']) {
       try {
-        const text = await fn();
-        if (/^https?:\/\/tinyurl\.com\/[A-Za-z0-9]+/.test(text)) return text;
+        return await jsonpRequest(host, longUrl);
       } catch (e) {}
     }
-    throw new Error('TinyURL service unreachable');
+    const r = await fetch('https://tinyurl.com/api-create.php?url=' + encodeURIComponent(longUrl));
+    if (r.ok) {
+      const text = (await r.text()).trim();
+      if (/^https?:\/\/tinyurl\.com\//.test(text)) return text;
+    }
+    throw new Error('All shorteners blocked on this network');
   }
 
   $('wishForm').addEventListener('submit', async e => {
@@ -634,31 +643,31 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
     if (location.protocol !== 'https:' || !location.hostname || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
       $('result').classList.add('show');
       $('shortLink').value = base + '#w=' + enc(w);
-      $('linkStatus').textContent = 'Local preview detected. Publish on GitHub Pages (HTTPS) so TinyURL can shorten the public link.';
-      toast('Publish on HTTPS for TinyURL links.');
+      $('linkStatus').textContent = 'Local preview detected. Publish on GitHub Pages (HTTPS) to generate short links.';
+      toast('Publish on HTTPS for short links.');
       return;
     }
 
     const longUrl = base + '#w=' + enc(w);
     const btn = $('generate');
     btn.disabled = true;
-    btn.textContent = 'Shortening via TinyURL…';
+    btn.textContent = 'Generating short link…';
     $('result').classList.add('show');
     $('qrBox').classList.remove('show');
-    $('linkStatus').textContent = 'Creating TinyURL short link right here…';
+    $('linkStatus').textContent = 'Creating short link right here…';
 
     try {
-      const short = await shortenWithTinyURL(longUrl);
+      const short = await shortenUrlInPage(longUrl);
       $('shortLink').value = short;
-      $('linkStatus').textContent = '✓ Shortened with TinyURL! Ready to copy & share.';
-      toast('TinyURL short link ready!');
+      $('linkStatus').textContent = '✓ Short link ready! Copy and share anywhere.';
+      toast('Short wish link ready!');
     } catch (err) {
       $('shortLink').value = longUrl;
-      $('linkStatus').textContent = 'TinyURL was temporarily unreachable. Compact working link generated instead.';
+      $('linkStatus').textContent = 'Shortener was temporarily unreachable. Compact working link generated instead.';
       toast('Compact wish link created.');
     } finally {
       btn.disabled = false;
-      btn.textContent = '✦ Generate TinyURL Short Link';
+      btn.textContent = '✦ Generate Short Wish Link';
     }
   });
 
@@ -686,6 +695,8 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
   $('previewBtn').addEventListener('click', () => {
     currentWish = getWish();
     showWish(currentWish);
+    // Start sound immediately on preview click (user gesture)
+    if (currentWish.music === 'on') startSoundNow();
   });
 
   // Wish experience flow
@@ -729,15 +740,20 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
     if (w.password) { $('unlockInput').value = ''; setStage('lock'); }
     else setStage(1);
     startEffects(w.style || 'fireworks');
-    if (w.music === 'on') startSound();
-    else $('soundStatus').textContent = '♫ This wish is set to silent';
   }
 
+  // Unlock button: starts sound synchronously inside click handler!
   $('unlockBtn').addEventListener('click', () => {
     if ($('unlockInput').value.trim() === currentWish?.password) {
       toast('Unlocked! ✨');
+      if (currentWish?.music === 'on') startSoundNow();
       setStage(1);
     } else toast('Wrong password. Try again.');
+  });
+
+  // Also allow Enter key in password box
+  $('unlockInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') $('unlockBtn').click();
   });
 
   document.querySelectorAll('.react-btn').forEach(btn => {
@@ -754,71 +770,61 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
     });
   });
 
-  // Auto-start sound on page open & fallback on first interaction if browser blocks autoplay
-  function tryAutoSound(){
-    if (soundOn || soundStarting) return;
-    if (currentWish && currentWish.music !== 'on') return;
-    if (!currentWish && $('music').value !== 'on') return;
-    startSound();
-  }
-  window.addEventListener('load', tryAutoSound);
-  ['click', 'touchstart', 'keydown'].forEach(ev => {
-    document.addEventListener(ev, tryAutoSound, { passive: true });
-  });
-
+  // Every "Next / Begin / Continue / Open / Replay" button also ensures sound starts
   document.querySelectorAll('.stageNext').forEach(btn => btn.addEventListener('click', () => {
-    tryAutoSound();
+    if (currentWish?.music === 'on' && !soundOn) startSoundNow();
     setStage(Number(btn.dataset.next));
   }));
+
   $('closeWish').addEventListener('click', () => {
     $('wishScreen').classList.remove('active');
     document.body.style.overflow = '';
     stopEffects(); stopSound(); clearInterval(countdownTimer);
   });
 
-  function startSound(){
+  // Reliable Web Audio playback triggered directly from user click (mobile & Chrome friendly)
+  function startSoundNow(){
     try{
-      if (soundOn || soundStarting) return;
       if (currentWish && currentWish.music !== 'on') return;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      audioCtx = audioCtx || new AC();
-      soundStarting = true;
-      Promise.resolve(audioCtx.state === 'suspended' ? audioCtx.resume() : null).then(() => {
-        soundStarting = false;
-        if (audioCtx.state !== 'running') {
-          if ($('soundStatus')) $('soundStatus').textContent = '♫ Tap anywhere to play music';
-          return;
-        }
-        soundOn = true;
-        if ($('soundStatus')) $('soundStatus').textContent = '♫ Music is playing';
-        const melody = [[523.25,.2],[659.25,.2],[783.99,.3],[1046.5,.45],[783.99,.2],[880,.2],[987.77,.3],[1174.66,.5],[1046.5,.2],[987.77,.2],[880,.2],[783.99,.35]];
-        let i = 0;
-        const play = () => {
-          if (!soundOn || !audioCtx) return;
-          const [f, d] = melody[i++ % melody.length], t = audioCtx.currentTime;
-          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-          o.type = 'triangle'; o.frequency.setValueAtTime(f, t);
-          g.gain.setValueAtTime(.0001, t);
-          g.gain.exponentialRampToValueAtTime(.09, t + .03);
-          g.gain.exponentialRampToValueAtTime(.0001, t + d + .12);
-          o.connect(g); g.connect(audioCtx.destination);
-          o.start(t); o.stop(t + d + .14);
-          musicTimer = setTimeout(play, Math.max(160, d * 1000));
-        };
-        play();
-      }).catch(() => {
-        soundStarting = false;
-        if ($('soundStatus')) $('soundStatus').textContent = '♫ Tap anywhere to play music';
-      });
-    }catch(e){ soundStarting = false; }
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (soundOn) return;
+      soundOn = true;
+
+      const melody = [
+        [523.25,.22],[659.25,.22],[783.99,.32],[1046.5,.45],
+        [783.99,.22],[880,.22],[987.77,.32],[1174.66,.5],
+        [1046.5,.22],[987.77,.22],[880,.22],[783.99,.38]
+      ];
+      let i = 0;
+      const playNote = () => {
+        if (!soundOn || !audioCtx) return;
+        const [freq, dur] = melody[i++ % melody.length];
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.14);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.16);
+        musicTimer = setTimeout(playNote, Math.max(180, dur * 1000));
+      };
+      playNote();
+    }catch(e){}
   }
+
   function stopSound(){
-    soundOn = false; soundStarting = false;
+    soundOn = false;
     if (musicTimer) clearTimeout(musicTimer);
     musicTimer = null;
     if (audioCtx && audioCtx.state !== 'suspended') audioCtx.suspend();
-    if ($('soundStatus')) $('soundStatus').textContent = '♫ Music paused';
   }
 
   // Canvas Effects: Fireworks / Confetti / Snow / Sparkles
