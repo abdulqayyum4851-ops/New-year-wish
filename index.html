@@ -620,17 +620,18 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
   }
 
   async function shortenUrlInPage(longUrl) {
-    for (const host of ['is.gd', 'v.gd']) {
-      try {
-        return await jsonpRequest(host, longUrl);
-      } catch (e) {}
-    }
+    // Sirf is.gd use karein — ye direct gift open karta hai (no preview page)
+    try {
+      return await jsonpRequest('is.gd', longUrl);
+    } catch (e) {}
+
+    // Fallback: direct TinyURL API
     const r = await fetch('https://tinyurl.com/api-create.php?url=' + encodeURIComponent(longUrl));
     if (r.ok) {
       const text = (await r.text()).trim();
       if (/^https?:\/\/tinyurl\.com\//.test(text)) return text;
     }
-    throw new Error('All shorteners blocked on this network');
+    throw new Error('Shortener unavailable');
   }
 
   $('wishForm').addEventListener('submit', async e => {
