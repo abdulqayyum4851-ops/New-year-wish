@@ -366,7 +366,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
           <div class="field">
             <label for="music">Celebration Sound</label>
             <select id="music">
-              <option value="on">Ambient Music On</option>
+              <option value="on">New Year Celebration Sound</option>
               <option value="off">Silent Experience</option>
             </select>
           </div>
@@ -749,7 +749,9 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
     stopEffects(); stopSound(); clearInterval(countdownTimer);
   });
 
-  // Reliable Web Audio playback triggered directly from user click (mobile & Chrome friendly)
+  // Layered New Year celebration audio, generated locally with Web Audio.
+  // No external audio files or network requests are required.
+  let fireworkTimer = null;
   function startSoundNow(){
     try{
       if (currentWish && currentWish.music !== 'on') return;
@@ -760,37 +762,103 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:54}
       if (soundOn) return;
       soundOn = true;
 
+      const master = audioCtx.createGain();
+      master.gain.value = 0.62;
+      master.connect(audioCtx.destination);
+
+      // Warm, bright celebratory melody with soft bell harmonics.
       const melody = [
-        [523.25,.22],[659.25,.22],[783.99,.32],[1046.5,.45],
-        [783.99,.22],[880,.22],[987.77,.32],[1174.66,.5],
-        [1046.5,.22],[987.77,.22],[880,.22],[783.99,.38]
+        [659.25,.28],[783.99,.28],[987.77,.42],[783.99,.25],
+        [880,.28],[1046.5,.42],[987.77,.28],[783.99,.48],
+        [659.25,.25],[783.99,.25],[880,.3],[1174.66,.55],
+        [1046.5,.28],[987.77,.28],[880,.32],[783.99,.55]
       ];
       let i = 0;
-      const playNote = () => {
-        if (!soundOn || !audioCtx) return;
-        const [freq, dur] = melody[i++ % melody.length];
-        const t = audioCtx.currentTime;
+      const playBell = (freq, t, dur, volume=0.075) => {
+        [1, 2.01, 3.92].forEach((ratio, index) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = index === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq * ratio, t);
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.exponentialRampToValueAtTime(volume / (index + 1), t + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + dur + (index * 0.12));
+          osc.connect(gain); gain.connect(master);
+          osc.start(t); osc.stop(t + dur + 0.18 + index * 0.12);
+        });
+      };
+      const playBass = (t, freq=110) => {
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = 'triangle';
+        osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.42);
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.18, t + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.14);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(t);
-        osc.stop(t + dur + 0.16);
-        musicTimer = setTimeout(playNote, Math.max(180, dur * 1000));
+        gain.gain.exponentialRampToValueAtTime(0.12, t + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        osc.connect(gain); gain.connect(master);
+        osc.start(t); osc.stop(t + 0.5);
       };
-      playNote();
-    }catch(e){}
+      const playFirework = () => {
+        if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+        const t = audioCtx.currentTime;
+        // Low distant launch/explosion thump.
+        const boom = audioCtx.createOscillator();
+        const boomGain = audioCtx.createGain();
+        const boomFilter = audioCtx.createBiquadFilter();
+        boom.type = 'sine';
+        boom.frequency.setValueAtTime(95 + Math.random()*28, t);
+        boom.frequency.exponentialRampToValueAtTime(34, t + 0.62);
+        boomFilter.type = 'lowpass'; boomFilter.frequency.value = 260;
+        boomGain.gain.setValueAtTime(0.0001, t);
+        boomGain.gain.exponentialRampToValueAtTime(0.2, t + 0.025);
+        boomGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+        boom.connect(boomFilter); boomFilter.connect(boomGain); boomGain.connect(master);
+        boom.start(t); boom.stop(t + 0.75);
+
+        // Filtered noise creates the airy crackle/fizz of sparks.
+        const length = Math.floor(audioCtx.sampleRate * 0.9);
+        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let n=0; n<length; n++) data[n] = (Math.random()*2-1) * (1 - n/length);
+        const noise = audioCtx.createBufferSource(); noise.buffer = buffer;
+        const filter = audioCtx.createBiquadFilter(); filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1700 + Math.random()*900, t + 0.08);
+        filter.Q.value = 0.7;
+        const ng = audioCtx.createGain();
+        ng.gain.setValueAtTime(0.0001, t);
+        ng.gain.linearRampToValueAtTime(0.095, t + 0.11);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+        noise.connect(filter); filter.connect(ng); ng.connect(master);
+        noise.start(t + 0.04); noise.stop(t + 0.95);
+      };
+
+      const playPhrase = () => {
+        if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+        let t = audioCtx.currentTime + 0.04;
+        let total = 0;
+        melody.forEach(([freq,dur], index) => {
+          playBell(freq, t, dur, index % 4 === 2 ? 0.09 : 0.065);
+          if (index % 4 === 0) playBass(t, index % 8 === 0 ? 110 : 130.81);
+          t += dur; total += dur;
+        });
+        musicTimer = setTimeout(playPhrase, Math.max(100, total * 1000));
+      };
+      playPhrase();
+      // Firework bursts are spaced out so the music remains clear.
+      fireworkTimer = setTimeout(function fireworkLoop(){
+        if (!soundOn) return;
+        playFirework();
+        fireworkTimer = setTimeout(fireworkLoop, 3600 + Math.random()*2600);
+      }, 1200);
+    }catch(e){ console.warn('Audio could not start:', e); }
   }
 
   function stopSound(){
     soundOn = false;
     if (musicTimer) clearTimeout(musicTimer);
-    musicTimer = null;
+    if (fireworkTimer) clearTimeout(fireworkTimer);
+    musicTimer = null; fireworkTimer = null;
     if (audioCtx && audioCtx.state !== 'suspended') audioCtx.suspend();
   }
 
